@@ -76,6 +76,17 @@ Rscript phenotype_library/scripts/check_dvi.R --cohort-id <id> --save /tmp/dvi.j
 Rscript phenotype_library/scripts/check_dvi.R --concept-set-id <id> --save /tmp/dvi.json
 ```
 
+**Which instance, and authentication.** Every label-prefixed ATLAS script
+reads its host and credentials from `phenotype_library/scripts/atlas_api.R`:
+`ATLAS_BASE_URL` (default `https://atlas-demo.ohdsi.org/WebAPI`) and, for
+WebAPI 3.x (ATLAS 3.0), `ATLAS_API_KEY` (a personal key, sent as `X-API-KEY`;
+see `.env.example`). ATLAS IDs are local to one instance, so `dvi_index.yaml`
+and each catalog `external_alignment` record the `instance` they came from,
+and the by-ID scripts refuse to run when `ATLAS_BASE_URL` points elsewhere.
+The writers also refuse on WebAPI >= 3 without an API key, since WebAPI 3.x
+requires authentication for writes. To move instances: set `ATLAS_BASE_URL`,
+run `check_dvi.R --refresh` there, then re-point the catalog alignments.
+
 The discovery tooling (`check_dvi.R`) is **read-only**. Two tools write to
 ATLAS — `scripts/push_dvi_concept_sets.R` (**create**) and
 `scripts/update_dvi_concept_sets.R` (**update in place**) — both deliberate,
@@ -244,6 +255,7 @@ phenotype_library/
     lookup_catalog.R          ← Tier 2: search catalog.yaml (entries: and concept_sets:)
     check_overlap.R           ← Tier 2: check a candidate concept list against the catalog
     fetch_dvi_members.R       ← read-only: cache existing tagged concept-set memberships (for the writer's dedup)
+    atlas_api.R               ← shared ATLAS host/auth helper (ATLAS_BASE_URL, ATLAS_API_KEY) sourced by the ATLAS scripts
     push_dvi_concept_sets.R   ← WRITE: create label-tagged concept sets from verified catalog entries (dry-run default, label-only)
     update_dvi_concept_sets.R ← WRITE: update an EXISTING tagged set's items to match its catalog entry (dry-run default, --only mandatory, backs up + round-trip verifies)
 ```

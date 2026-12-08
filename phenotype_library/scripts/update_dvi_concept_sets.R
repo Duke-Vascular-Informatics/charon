@@ -67,7 +67,14 @@
 suppressWarnings(suppressMessages({ library(yaml); library(jsonlite) }))
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
-BASE_URL           <- "https://atlas-demo.ohdsi.org/WebAPI"  # public OHDSI demo instance; point at your own if you have one
+# Shared ATLAS host + auth helpers (ATLAS_BASE_URL, ATLAS_API_KEY): see atlas_api.R.
+local({
+  p <- file.path(c(getwd(), file.path(getwd(), "..")), "phenotype_library", "scripts", "atlas_api.R")
+  p <- p[file.exists(p)]
+  if (length(p) == 0) stop("Run from the workspace root (atlas_api.R not found).")
+  source(p[1])
+})
+BASE_URL           <- atlas_base_url()  # public OHDSI demo by default; set the ATLAS_BASE_URL env var to use your own
 ATLAS_LABEL_PREFIX <- "[DVI]"      # TODO: replace with your own lab's label, e.g. "[MYLAB]"
 ATLAS_SOURCE_TAG   <- "DVI_ATLAS"  # TODO: matches external_alignment.source in catalog.yaml — keep in sync
 UPDATED_MAP <- "/tmp/dvi_updated.json"
@@ -128,23 +135,15 @@ build_items <- function(e, with_excl = FALSE) {
   items
 }
 
-curl_json <- function(method, url, body_file = NULL) {
-  resp <- tempfile(fileext = ".resp")
-  a <- c("-s", "-o", resp, "-w", "%{http_code}", "-X", method,
-         "-H", "Content-Type: application/json", "-H", "Accept: application/json")
-  if (!is.null(body_file)) a <- c(a, "--data-binary", paste0("@", body_file))
-  a <- c(a, url)
-  # system() runs through a shell without quoting, so shQuote every arg or any
-  # header containing a space is word-split.
-  code <- paste(system(paste("curl", paste(shQuote(a), collapse = " ")), intern = TRUE), collapse = "")
-  body <- if (file.exists(resp)) paste(readLines(resp, warn = FALSE), collapse = "\n") else ""
-  list(code = code, body = body)
-}
+# Shared wrapper (adds X-API-KEY when ATLAS_API_KEY is set): see atlas_api.R.
+curl_json <- atlas_curl_json
 
 # The ATLAS concept_set id recorded on the entry. Never inferred.
 entry_dvi_id <- function(e) {
   for (al in e$external_alignment %||% list()) {
     if (identical(al$source, ATLAS_SOURCE_TAG) && identical(al$type, "concept_set")) {
+      # The recorded id is only meaningful on the instance it was recorded on.
+      atlas_assert_instance(al$instance, paste0("catalog.yaml entry ", e$id %||% "?"))
       id <- suppressWarnings(as.integer(al$id))
       if (!is.na(id)) return(id)
     }
@@ -288,6 +287,7 @@ if (!COMMIT) {
 if (length(actionable) == 0) { cat("\nNothing to do.\n"); quit(status = 0) }
 
 # ---- commit ----------------------------------------------------------------
+atlas_preflight_write()   # stops on WebAPI >= 3 without ATLAS_API_KEY
 cat(sprintf("\nUpdating %d label-tagged concept set(s) on %s ...\n", length(actionable), BASE_URL))
 results <- list(); failures <- 0L
 for (p in actionable) {

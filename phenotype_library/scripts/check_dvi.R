@@ -18,7 +18,7 @@
 #
 # CUSTOMIZE BEFORE USE: set ATLAS_LABEL_PREFIX below to your own lab's label
 # (e.g. "[MYLAB]") and, if you maintain your own ATLAS instance rather than
-# using the public OHDSI demo, ATLAS_BASE_URL too. Keep the choice consistent
+# using the public OHDSI demo, the ATLAS_BASE_URL environment variable too. Keep the choice consistent
 # across this script, push_dvi_concept_sets.R, update_dvi_concept_sets.R, and
 # rename_dvi_conceptset.R — they all key off the same prefix.
 #
@@ -69,7 +69,14 @@
 # Network access to the configured ATLAS instance (ATLAS_BASE_URL below).
 # =============================================================================
 
-ATLAS_BASE_URL     <- "https://atlas-demo.ohdsi.org/WebAPI"  # public OHDSI demo instance; point at your own if you have one
+# Shared ATLAS host + auth helpers (ATLAS_BASE_URL, ATLAS_API_KEY): see atlas_api.R.
+local({
+  p <- file.path(c(getwd(), file.path(getwd(), "..")), "phenotype_library", "scripts", "atlas_api.R")
+  p <- p[file.exists(p)]
+  if (length(p) == 0) stop("Run from the workspace root (atlas_api.R not found).")
+  source(p[1])
+})
+ATLAS_BASE_URL     <- atlas_base_url()  # public OHDSI demo by default; set the ATLAS_BASE_URL env var to use your own
 ATLAS_LABEL_PREFIX <- "[DVI]"  # TODO: replace with your own lab's label, e.g. "[MYLAB]"
 
 `%||%` <- function(x, y) if (is.null(x)) y else x
@@ -91,19 +98,8 @@ epoch_millis_to_date <- function(x) {
 # Minimal HTTP GET using base R only (no httr/curl package dependency) —
 # confirmed working against atlas-demo.ohdsi.org's WebAPI 2026-07-18.
 # ---------------------------------------------------------------------------
-http_get_json <- function(url, timeout_sec = 30) {
-  old_timeout <- getOption("timeout")
-  options(timeout = timeout_sec)
-  on.exit(options(timeout = old_timeout), add = TRUE)
-
-  con <- url(url, method = "libcurl", headers = c(Accept = "application/json"))
-  on.exit(try(close(con), silent = TRUE), add = TRUE)
-  txt <- tryCatch(
-    paste(readLines(con, warn = FALSE), collapse = ""),
-    error = function(e) stop("Request failed for ", url, ": ", conditionMessage(e))
-  )
-  jsonlite::fromJSON(txt, simplifyVector = FALSE)
-}
+# Delegates to the shared curl wrapper so an ATLAS_API_KEY, when set, is sent.
+http_get_json <- function(url) atlas_get_json(url)
 
 # ---------------------------------------------------------------------------
 # Parse arguments
