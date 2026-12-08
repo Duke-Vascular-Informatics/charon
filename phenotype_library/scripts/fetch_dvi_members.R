@@ -22,7 +22,14 @@
 suppressWarnings(suppressMessages({ library(yaml); library(jsonlite) }))
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
-BASE_URL     <- "https://atlas-demo.ohdsi.org/WebAPI"
+# Shared ATLAS host + auth helpers (ATLAS_BASE_URL, ATLAS_API_KEY): see atlas_api.R.
+local({
+  p <- file.path(c(getwd(), file.path(getwd(), "..")), "phenotype_library", "scripts", "atlas_api.R")
+  p <- p[file.exists(p)]
+  if (length(p) == 0) stop("Run from the workspace root (atlas_api.R not found).")
+  source(p[1])
+})
+BASE_URL     <- atlas_base_url()   # override with the ATLAS_BASE_URL env var
 MEMBERS_CACHE <- "/tmp/dvi_members.json"
 
 find_workspace_root <- function() {
@@ -35,12 +42,13 @@ find_workspace_root <- function() {
 root <- find_workspace_root()
 dvi  <- yaml::read_yaml(file.path(root, "phenotype_library", "dvi_index.yaml"))
 sets <- dvi$concept_sets %||% list()
+# IDs in dvi_index.yaml belong to the instance it was fetched from.
+atlas_assert_instance(dvi$instance, "dvi_index.yaml")
 
 out <- list()
 for (s in sets) {
   url <- sprintf("%s/conceptset/%d/items", BASE_URL, s$id)
-  txt <- tryCatch(paste(system2("curl", c("-s", shQuote(url)), stdout = TRUE), collapse = ""),
-                  error = function(e) "")
+  txt <- tryCatch(atlas_curl_json("GET", url)$body, error = function(e) "")
   items <- tryCatch(fromJSON(txt, simplifyVector = FALSE), error = function(e) list())
   # Only INCLUDED items count as membership.
   items <- Filter(function(it) !isTRUE(as.integer(it$isExcluded %||% 0) == 1), items)

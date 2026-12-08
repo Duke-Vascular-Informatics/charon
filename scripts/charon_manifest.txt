@@ -42,6 +42,7 @@ phenotype_library/scripts/check_pl.R
 phenotype_library/scripts/lookup_catalog.R
 phenotype_library/scripts/check_overlap.R
 phenotype_library/scripts/regenerate_readme_table.R
+phenotype_library/scripts/atlas_api.R
 synthetic_data/scripts
 synthetic_data/README.md
 osf/osf_sync.R
@@ -62,6 +63,8 @@ osf/osf_wiki_update.R
 # value is inherently different per lab, so these five scripts are expected
 # to diverge between this repo and charon, not stay byte-identical. Edit
 # each repo's copy independently.
+# Their shared, lab-neutral host/auth helper (atlas_api.R: ATLAS_BASE_URL,
+# ATLAS_API_KEY, instance guard, write preflight) IS synced, above.
 
 # --- docs ---
 docs/ANALYST_PLAYBOOK.md

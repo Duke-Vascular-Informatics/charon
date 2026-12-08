@@ -54,7 +54,14 @@
 suppressWarnings(suppressMessages({ library(yaml); library(jsonlite) }))
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
-BASE_URL           <- "https://atlas-demo.ohdsi.org/WebAPI"  # public OHDSI demo instance; point at your own if you have one
+# Shared ATLAS host + auth helpers (ATLAS_BASE_URL, ATLAS_API_KEY): see atlas_api.R.
+local({
+  p <- file.path(c(getwd(), file.path(getwd(), "..")), "phenotype_library", "scripts", "atlas_api.R")
+  p <- p[file.exists(p)]
+  if (length(p) == 0) stop("Run from the workspace root (atlas_api.R not found).")
+  source(p[1])
+})
+BASE_URL           <- atlas_base_url()  # public OHDSI demo by default; set the ATLAS_BASE_URL env var to use your own
 ATLAS_LABEL_PREFIX <- "[DVI]"  # TODO: replace with your own lab's label, e.g. "[MYLAB]"
 DUP_FRAC      <- 0.5   # skip if >= this fraction of a candidate's concepts already in a tagged set
 MEMBERS_CACHE <- "/tmp/dvi_members.json"
@@ -90,6 +97,8 @@ existing_names <- tolower(trimws(vapply(dvi_y$concept_sets %||% list(),
 if (!file.exists(MEMBERS_CACHE))
   stop(sprintf("Missing %s — run fetch_dvi_members.R first.", MEMBERS_CACHE))
 members <- fromJSON(MEMBERS_CACHE, simplifyVector = FALSE)
+# Duplicate detection uses dvi_index.yaml; it must describe the target instance.
+atlas_assert_instance(dvi_y$instance, "dvi_index.yaml")
 
 # ---- helpers ---------------------------------------------------------------
 # ATLAS export breaks on \ / : * ? < > | " (see feedback_atlas_naming). Replace
@@ -155,18 +164,8 @@ build_items <- function(e, with_excl = FALSE) {
   items
 }
 
-curl_json <- function(method, url, body_file = NULL) {
-  resp <- tempfile(fileext = ".resp")
-  a <- c("-s", "-o", resp, "-w", "%{http_code}", "-X", method,
-         "-H", "Content-Type: application/json", "-H", "Accept: application/json")
-  if (!is.null(body_file)) a <- c(a, "--data-binary", paste0("@", body_file))
-  a <- c(a, url)
-  # system()/system2 run through a shell WITHOUT quoting, so any arg with a
-  # space (headers, media types) would be word-split. shQuote each arg.
-  code <- paste(system(paste("curl", paste(shQuote(a), collapse = " ")), intern = TRUE), collapse = "")
-  body <- if (file.exists(resp)) paste(readLines(resp, warn = FALSE), collapse = "\n") else ""
-  list(code = code, body = body)
-}
+# Shared wrapper (adds X-API-KEY when ATLAS_API_KEY is set): see atlas_api.R.
+curl_json <- atlas_curl_json
 
 create_concept_set <- function(target_name, items) {
   bf <- tempfile(fileext = ".json")
@@ -231,6 +230,7 @@ if (!COMMIT) { cat("\nDry run only. Re-run with --commit to create the CREATE ro
 
 # ---- commit ----------------------------------------------------------------
 if (!is.na(LIMIT)) creates <- head(creates, LIMIT)
+atlas_preflight_write()   # stops on WebAPI >= 3 without ATLAS_API_KEY
 cat(sprintf("\nCreating %d label-tagged concept set(s) on %s ...\n", length(creates), BASE_URL))
 results <- list()
 for (r in creates) {

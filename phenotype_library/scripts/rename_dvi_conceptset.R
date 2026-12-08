@@ -55,7 +55,14 @@
 
 suppressWarnings(suppressMessages({ library(jsonlite) }))
 
-BASE_URL           <- "https://atlas-demo.ohdsi.org/WebAPI"  # public OHDSI demo instance; point at your own if you have one
+# Shared ATLAS host + auth helpers (ATLAS_BASE_URL, ATLAS_API_KEY): see atlas_api.R.
+local({
+  p <- file.path(c(getwd(), file.path(getwd(), "..")), "phenotype_library", "scripts", "atlas_api.R")
+  p <- p[file.exists(p)]
+  if (length(p) == 0) stop("Run from the workspace root (atlas_api.R not found).")
+  source(p[1])
+})
+BASE_URL           <- atlas_base_url()  # public OHDSI demo by default; set the ATLAS_BASE_URL env var to use your own
 ATLAS_LABEL_PREFIX <- "[DVI]"  # TODO: replace with your own lab's label, e.g. "[MYLAB]"
 STAMP      <- format(Sys.time(), "%Y%m%dT%H%M%S")
 
@@ -71,18 +78,8 @@ if (is.na(ID) || is.na(NEW_NAME) || !nzchar(NEW_NAME)) {
   quit(status = 1)
 }
 
-curl_json <- function(method, url, body_file = NULL) {
-  resp <- tempfile(fileext = ".resp")
-  a <- c("-s", "-o", resp, "-w", "%{http_code}", "-X", method,
-         "-H", "Content-Type: application/json", "-H", "Accept: application/json")
-  if (!is.null(body_file)) a <- c(a, "--data-binary", paste0("@", body_file))
-  a <- c(a, url)
-  # system() runs through a shell without quoting, so shQuote every arg or any
-  # header containing a space is word-split.
-  code <- paste(system(paste("curl", paste(shQuote(a), collapse = " ")), intern = TRUE), collapse = "")
-  body <- if (file.exists(resp)) paste(readLines(resp, warn = FALSE), collapse = "\n") else ""
-  list(code = code, body = body)
-}
+# Shared wrapper (adds X-API-KEY when ATLAS_API_KEY is set): see atlas_api.R.
+curl_json <- atlas_curl_json
 
 fetch_name <- function(id) {
   r <- curl_json("GET", sprintf("%s/conceptset/%d", BASE_URL, id))
@@ -123,6 +120,7 @@ if (!COMMIT) {
   quit(status = 0)
 }
 
+atlas_preflight_write()   # stops on WebAPI >= 3 without ATLAS_API_KEY
 cat(sprintf("\nRenaming concept set %d on %s ...\n", ID, BASE_URL))
 bf <- tempfile(fileext = ".json")
 writeLines(toJSON(list(id = ID, name = NEW_NAME), auto_unbox = TRUE), bf)
